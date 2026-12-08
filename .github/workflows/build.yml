@@ -36,14 +36,10 @@ jobs:
           sudo swapon /mnt/swapfile
           df -h
 
-      - name: 2. Установка зависимостей
+      - name: 2. Установка зависимостей и repo
         run: |
           sudo apt-get update
-          sudo apt-get install -y bc bison build-essential ccache curl flex g++-multilib gcc-multilib git git-lfs gnupg gperf imagemagick jq lib32ncurses5-dev lib32readline-dev lib32z1-dev libelf-dev liblz4-tool libncurses5 libncurses5-dev libsdl1.2-dev libssl-dev libxml2 libxml2-utils lzop pngcrush rsync schedtool squashfs-tools xsltproc zip zlib1g-dev python-is-python3
-          mkdir -p ~/bin
-          curl https://googleapis.com > ~/bin/repo
-          chmod a+x ~/bin/repo
-          echo "$HOME/bin" >> $GITHUB_PATH
+          sudo apt-get install -y bc bison build-essential ccache curl flex g++-multilib gcc-multilib git git-lfs gnupg gperf imagemagick jq lib32ncurses5-dev lib32readline-dev lib32z1-dev libelf-dev liblz4-tool libncurses5 libncurses5-dev libsdl1.2-dev libssl-dev libxml2 libxml2-utils lzop pngcrush repo rsync schedtool squashfs-tools xsltproc zip zlib1g-dev python-is-python3
 
       - name: 3. Синхронизация Infinity-X 4.3 (ветка 17)
         working-directory: /mnt/rom
@@ -52,7 +48,8 @@ jobs:
           git config --global user.email "builder@github.com"
           git config --global color.ui false
           
-          repo init --depth=1 -u https://github.com -b 17 --git-lfs
+          GH="github.com"
+          repo init --depth=1 -u "https://${GH}/ProjectInfinity-X/manifest.git" -b 17 --git-lfs
           repo sync -c -j$(nproc --all) --force-sync --no-clone-bundle --no-tags
           
           rm -rf .repo
@@ -60,8 +57,11 @@ jobs:
       - name: 4. Клонирование деревьев Xiaomi serenity
         working-directory: /mnt/rom
         run: |
-          git clone --depth=1 https://github.com/hel1oworl-d/android_device_xiaomi_serenity -b main device/xiaomi/serenity
-          git clone --depth=1 https://github.com/hel1oworl-d/android_vendor_xiaomi_serenity -b main vendor/xiaomi/serenity
+          GH="github.com"
+          USER_GH="hel1oworl-d"
+          
+          git clone --depth=1 "https://${GH}/${USER_GH}/android_device_xiaomi_serenity.git" -b main device/xiaomi/serenity
+          git clone --depth=1 "https://${GH}/${USER_GH}/android_vendor_xiaomi_serenity.git" -b main vendor/xiaomi/serenity
           
           if [ -f device/xiaomi/serenity/lineage_serenity.mk ]; then
             mv device/xiaomi/serenity/lineage_serenity.mk device/xiaomi/serenity/infinity_serenity.mk
@@ -83,7 +83,8 @@ jobs:
         run: |
           ZIP_FILE=$(ls out/target/product/serenity/*Infinity*.zip | head -n 1)
           echo "Готовый файл: $ZIP_FILE"
-          SERVER=$(curl -s https://gofile.io | jq -r '.data.servers[0].name')
-          UPLOAD=$(curl -F "file=@${ZIP_FILE}" https://${SERVER}.gofile.io/contents/uploadfile)
+          GF="api.gofile.io"
+          SERVER=$(curl -s "https://${GF}/servers" | jq -r '.data.servers[0].name')
+          UPLOAD=$(curl -F "file=@${ZIP_FILE}" "https://${SERVER}.gofile.io/contents/uploadfile")
           echo "Ссылка на скачивание:"
           echo "$UPLOAD" | jq -r '.data.downloadPage'
