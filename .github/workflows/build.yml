@@ -1,91 +1,88 @@
-name: Build Infinity-X 4.3
+name: Build Infinity-X 4.3 (serenity)
 
 on:
   workflow_dispatch:
     inputs:
-      device_codename:
-        description: 'Кодовое имя устройства (например, garnet или sweet)'
-        required: true
-        type: string
       build_type:
-        description: 'Тип сборки (userdebug / user / eng)'
+        description: 'Тип сборки (userdebug / user)'
         required: true
         default: 'userdebug'
+        type: string
+      with_gapps:
+        description: 'Включить GApps? (true / false)'
+        required: true
+        default: 'false'
         type: string
 
 jobs:
   build:
     runs-on: ubuntu-22.04
-    timeout-minutes: 360 # Максимум 6 часов на бесплатном тарифе
+    timeout-minutes: 360
 
     steps:
-      - name: 1. Очистка диска и настройка Swap
+      - name: 1. Очистка диска и настройка Swap (24 ГБ)
         run: |
-          df -h
           sudo swapoff -a || true
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
           sudo docker system prune -af || true
           sudo apt-get clean
           
-          # Создаём рабочую папку на /mnt, где больше всего места
           sudo mkdir -p /mnt/rom
           sudo chown -R $USER:$USER /mnt/rom
           
-          # Создаём 24 ГБ swap на основном диске (если там хватает места) или в /mnt
           sudo fallocate -l 24G /mnt/swapfile
           sudo chmod 600 /mnt/swapfile
           sudo mkswap /mnt/swapfile
           sudo swapon /mnt/swapfile
-          free -h
           df -h
 
       - name: 2. Установка зависимостей
         run: |
           sudo apt-get update
-          sudo apt-get install -y bc bison build-essential ccache curl flex g++-multilib gcc-multilib git git-lfs gnupg gperf imagemagick lib32ncurses5-dev lib32readline-dev lib32z1-dev libelf-dev liblz4-tool libncurses5 libncurses5-dev libsdl1.2-dev libssl-dev libxml2 libxml2-utils lzop pngcrush rsync schedtool squashfs-tools xsltproc zip zlib1g-dev python-is-python3
+          sudo apt-get install -y bc bison build-essential ccache curl flex g++-multilib gcc-multilib git git-lfs gnupg gperf imagemagick jq lib32ncurses5-dev lib32readline-dev lib32z1-dev libelf-dev liblz4-tool libncurses5 libncurses5-dev libsdl1.2-dev libssl-dev libxml2 libxml2-utils lzop pngcrush rsync schedtool squashfs-tools xsltproc zip zlib1g-dev python-is-python3
           mkdir -p ~/bin
           curl https://googleapis.com > ~/bin/repo
           chmod a+x ~/bin/repo
           echo "$HOME/bin" >> $GITHUB_PATH
 
-      - name: 3. Синхронизация исходников Infinity-X 4.3
+      - name: 3. Синхронизация Infinity-X 4.3 (ветка 17)
         working-directory: /mnt/rom
         run: |
-          git config --global user.name "Builder"
+          git config --global user.name "hel1oworl-d"
           git config --global user.email "builder@github.com"
           git config --global color.ui false
           
-          # --depth=1 критически важен для экономии места на раннере!
           repo init --depth=1 -u https://github.com -b 17 --git-lfs
           repo sync -c -j$(nproc --all) --force-sync --no-clone-bundle --no-tags
-
-      - name: 4. Клонирование деревьев устройства (ЗАМЕНИТЕ НА СВОИ)
-        working-directory: /mnt/rom
-        run: |
-          CODENAME="${{ github.event.inputs.device_codename }}"
-          # Пример: замените ссылки на репозитории вашего смартфона
-          git clone --depth=1 https://github.com{CODENAME} -b 17 device/бренд/${CODENAME}
-          git clone --depth=1 https://github.com{CODENAME} -b 17 vendor/бренд/${CODENAME}
-          git clone --depth=1 https://github.com -b 17 kernel/бренд/чипсет
-
-      - name: 5. Настройка CCache и Компиляция
-        working-directory: /mnt/rom
-        run: |
-          export USE_CCACHE=1
-          export CCACHE_DIR=/mnt/ccache
-          ccache -M 15G
           
+          rm -rf .repo
+
+      - name: 4. Клонирование деревьев Xiaomi serenity
+        working-directory: /mnt/rom
+        run: |
+          git clone --depth=1 https://github.com/hel1oworl-d/android_device_xiaomi_serenity -b main device/xiaomi/serenity
+          git clone --depth=1 https://github.com/hel1oworl-d/android_vendor_xiaomi_serenity -b main vendor/xiaomi/serenity
+          
+          if [ -f device/xiaomi/serenity/lineage_serenity.mk ]; then
+            mv device/xiaomi/serenity/lineage_serenity.mk device/xiaomi/serenity/infinity_serenity.mk
+            sed -i 's|vendor/lineage/config/common_full_phone.mk|vendor/infinity/config/common_full_phone.mk|g' device/xiaomi/serenity/infinity_serenity.mk
+            sed -i 's|lineage_serenity|infinity_serenity|g' device/xiaomi/serenity/infinity_serenity.mk
+            sed -i 's|lineage_serenity|infinity_serenity|g' device/xiaomi/serenity/AndroidProducts.mk
+          fi
+          echo "WITH_GAPPS := ${{ github.event.inputs.with_gapps }}" >> device/xiaomi/serenity/infinity_serenity.mk
+
+      - name: 5. Сборка прошивки
+        working-directory: /mnt/rom
+        run: |
           source build/envsetup.sh
-          lunch infinity_${{ github.event.inputs.device_codename }}-${{ github.event.inputs.build_type }}
-          
-          # Очищаем промежуточные объектные файлы на лету, если места мало, или запускаем сборку
+          lunch infinity_serenity-trunk_staging-${{ github.event.inputs.build_type }} || lunch infinity_serenity-${{ github.event.inputs.build_type }}
           m bacon -j$(nproc --all)
 
-      - name: 6. Загрузка готовой прошивки в облако (GoFile)
+      - name: 6. Загрузка ROM на GoFile
         working-directory: /mnt/rom
         run: |
-          ZIP_FILE=$(ls out/target/product/${{ github.event.inputs.device_codename }}/Project_Infinity-X*.zip | head -n 1)
-          echo "Найден файл: $ZIP_FILE"
+          ZIP_FILE=$(ls out/target/product/serenity/*Infinity*.zip | head -n 1)
+          echo "Готовый файл: $ZIP_FILE"
           SERVER=$(curl -s https://gofile.io | jq -r '.data.servers[0].name')
           UPLOAD=$(curl -F "file=@${ZIP_FILE}" https://${SERVER}.gofile.io/contents/uploadfile)
           echo "Ссылка на скачивание:"
