@@ -44,15 +44,17 @@ jobs:
       - name: 3. Синхронизация Infinity-X 4.3 (ветка 17)
         working-directory: /mnt/rom
         run: |
+          rm -f /home/runner/bin/repo
           git config --global user.name "hel1oworl-d"
           git config --global user.email "builder@github.com"
           git config --global color.ui false
           
           GH="github.com"
-          repo init --depth=1 -u "https://${GH}/ProjectInfinity-X/manifest.git" -b 17 --git-lfs
-          repo sync -c -j$(nproc --all) --force-sync --no-clone-bundle --no-tags
+          /usr/bin/repo init --depth=1 -u "https://${GH}/ProjectInfinity-X/manifest.git" -b 17 --git-lfs
+          /usr/bin/repo sync -c -j$(nproc --all) --force-sync --no-clone-bundle --no-tags
           
           rm -rf .repo
+
 
       - name: 4. Клонирование деревьев Xiaomi serenity
         working-directory: /mnt/rom
